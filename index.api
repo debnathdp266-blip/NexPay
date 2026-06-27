@@ -1,0 +1,359 @@
+import { useState, useEffect, useRef } from "react";
+
+// ── Design tokens ──────────────────────────────────────────────────────────
+const T = {
+  bg: "#0A0A0F",
+  surface: "#111118",
+  card: "#16161F",
+  border: "#1E1E2E",
+  blue: "#3B82F6",
+  blueLight: "#60A5FA",
+  blueDark: "#1D4ED8",
+  blueGlow: "rgba(59,130,246,0.18)",
+  green: "#22C55E",
+  red: "#EF4444",
+  yellow: "#F59E0B",
+  text: "#F1F5F9",
+  muted: "#94A3B8",
+  subtle: "#475569",
+};
+
+// ── Utility ────────────────────────────────────────────────────────────────
+const fmt = (n) => `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+
+function cn(...classes) { return classes.filter(Boolean).join(" "); }
+
+// ── Global styles injected once ────────────────────────────────────────────
+const STYLE = `
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:${T.bg};color:${T.text};font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;}
+::-webkit-scrollbar{width:4px;}::-webkit-scrollbar-track{background:${T.surface};}::-webkit-scrollbar-thumb{background:${T.border};border-radius:2px;}
+@keyframes fadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes slideUp{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:translateY(0)}}
+@keyframes glow{0%,100%{box-shadow:0 0 20px rgba(59,130,246,0.3)}50%{box-shadow:0 0 40px rgba(59,130,246,0.6)}}
+.fade{animation:fadeIn .35s ease both}
+.slide{animation:slideUp .4s cubic-bezier(.16,1,.3,1) both}
+input,select{outline:none;border:none;}
+button{cursor:pointer;border:none;outline:none;}
+`;
+
+// ── Mock data ──────────────────────────────────────────────────────────────
+const INITIAL_STATE = {
+  user: null,
+  balance: 4850.75,
+  savings: 1200,
+  savingsGoal: 5000,
+  savingsGoalName: "New Laptop",
+  linkedBanks: [
+    { id: 1, name: "SBI", acc: "****4521", ifsc: "SBIN0001234", upi: "rahul@sbi" },
+  ],
+  transactions: [
+    { id: 1, type: "credit", label: "Money Received", sub: "From Ankit Kumar", amount: 500, date: "28 Jun 2026", icon: "↓", color: T.green },
+    { id: 2, type: "debit", label: "Mobile Recharge", sub: "Airtel +91 98765 43210", amount: -149, date: "27 Jun 2026", icon: "📱", color: T.blue },
+    { id: 3, type: "debit", label: "Sent Money", sub: "To Priya Singh", amount: -200, date: "26 Jun 2026", icon: "↑", color: T.red },
+    { id: 4, type: "credit", label: "Pocket Money", sub: "From Dad", amount: 1000, date: "25 Jun 2026", icon: "↓", color: T.green },
+    { id: 5, type: "debit", label: "Scan & Pay", sub: "School Canteen", amount: -85, date: "24 Jun 2026", icon: "⬛", color: T.yellow },
+    { id: 6, type: "debit", label: "Bank Transfer", sub: "To HDFC ****8822", amount: -500, date: "23 Jun 2026", icon: "🏦", color: T.blue },
+  ],
+};
+
+// ── Shared UI components ───────────────────────────────────────────────────
+function Btn({ children, onClick, variant = "primary", className = "", style = {}, disabled }) {
+  const base = {
+    padding: "13px 24px", borderRadius: 12, fontWeight: 600,
+    fontSize: 15, transition: "all .2s", display: "inline-flex",
+    alignItems: "center", justifyContent: "center", gap: 8,
+  };
+  const variants = {
+    primary: { background: `linear-gradient(135deg,${T.blue},${T.blueDark})`, color: "#fff", boxShadow: `0 4px 20px ${T.blueGlow}` },
+    ghost: { background: T.card, color: T.text, border: `1px solid ${T.border}` },
+    danger: { background: T.red, color: "#fff" },
+    green: { background: T.green, color: "#fff" },
+  };
+  return (
+    <button onClick={onClick} disabled={disabled}
+      style={{ ...base, ...variants[variant], ...style, opacity: disabled ? .5 : 1 }}
+      onMouseEnter={e => { if (!disabled) e.currentTarget.style.opacity = ".85"; }}
+      onMouseLeave={e => { e.currentTarget.style.opacity = "1"; }}
+    >{children}</button>
+  );
+}
+
+function Input({ label, type = "text", value, onChange, placeholder, maxLength, style = {} }) {
+  return (
+    <div style={{ marginBottom: 16 }}>
+      {label && <div style={{ fontSize: 13, color: T.muted, marginBottom: 6, fontWeight: 500 }}>{label}</div>}
+      <input type={type} value={value} onChange={e => onChange(e.target.value)}
+        placeholder={placeholder} maxLength={maxLength}
+        style={{ width: "100%", background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: "13px 16px", color: T.text, fontSize: 15, ...style }}
+      />
+    </div>
+  );
+}
+
+function Card({ children, style = {}, className = "" }) {
+  return <div className={className} style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 18, padding: 20, ...style }}>{children}</div>;
+}
+
+function Badge({ children, color = T.blue }) {
+  return <span style={{ background: color + "22", color, fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 20 }}>{children}</span>;
+}
+
+function Spinner() {
+  return <div style={{ width: 20, height: 20, border: `2px solid ${T.border}`, borderTop: `2px solid ${T.blue}`, borderRadius: "50%", animation: "spin .8s linear infinite" }} />;
+}
+
+function BackBtn({ onClick }) {
+  return (
+    <button onClick={onClick} style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 10, padding: "8px 14px", color: T.text, fontSize: 13, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
+      ← Back
+    </button>
+  );
+}
+
+// ── SCREEN: Splash ─────────────────────────────────────────────────────────
+function SplashScreen({ onDone }) {
+  useEffect(() => { const t = setTimeout(onDone, 2200); return () => clearTimeout(t); }, []);
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: `radial-gradient(ellipse at 50% 40%,#0D1B3E 0%,${T.bg} 70%)` }}>
+      <div style={{ animation: "glow 2s ease-in-out infinite", borderRadius: "50%", padding: 4 }}>
+        <div style={{ width: 90, height: 90, background: `linear-gradient(135deg,${T.blue},${T.blueDark})`, borderRadius: 24, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 42 }}>💳</div>
+      </div>
+      <div style={{ marginTop: 24, fontSize: 38, fontWeight: 800, background: `linear-gradient(135deg,${T.text},${T.blueLight})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>NexPay</div>
+      <div style={{ color: T.muted, marginTop: 8, fontSize: 15 }}>Smart Payments for Students</div>
+      <div style={{ marginTop: 48, display: "flex", gap: 6 }}>
+        {[0, 1, 2].map(i => (
+          <div key={i} style={{ width: 8, height: 8, borderRadius: "50%", background: i === 0 ? T.blue : T.border, animation: `pulse ${1 + i * .3}s ease-in-out infinite` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── SCREEN: Auth (Login / Register) ────────────────────────────────────────
+function AuthScreen({ onLogin }) {
+  const [tab, setTab] = useState("login");
+  const [form, setForm] = useState({ name: "", dob: "", phone: "", email: "", pin: "", aadhaar: "", school: "" });
+  const [step, setStep] = useState(1); // register steps: 1=basic, 2=aadhaar, 3=otp
+  const [otp, setOtp] = useState("");
+  const [sentOtp] = useState("123456");
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const set = (k) => (v) => setForm(f => ({ ...f, [k]: v }));
+
+  function ageFromDob(dob) {
+    if (!dob) return null;
+    const b = new Date(dob), today = new Date();
+    let age = today.getFullYear() - b.getFullYear();
+    const m = today.getMonth() - b.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < b.getDate())) age--;
+    return age;
+  }
+
+  function handleRegisterStep1() {
+    setErr("");
+    if (!form.name || !form.dob || !form.phone || !form.pin) return setErr("Please fill all fields.");
+    if (form.phone.length !== 10) return setErr("Enter a valid 10-digit phone number.");
+    if (form.pin.length !== 6) return setErr("PIN must be 6 digits.");
+    const age = ageFromDob(form.dob);
+    if (age === null) return setErr("Enter valid date of birth.");
+    if (age < 10) return setErr("❌ You must be at least 10 years old to register.");
+    if (age > 18) return setErr("❌ NexPay is only for students aged 10–18. You are not eligible.");
+    setStep(2);
+  }
+
+  function handleAadhaar() {
+    setErr("");
+    if (form.aadhaar.length !== 12) return setErr("Aadhaar must be 12 digits.");
+    if (!form.school) return setErr("Enter your school/institution name.");
+    setLoading(true);
+    setTimeout(() => { setLoading(false); setStep(3); }, 1500);
+  }
+
+  function handleOtp() {
+    setErr("");
+    if (otp !== sentOtp) return setErr("Invalid OTP. Try 123456 for demo.");
+    setLoading(true);
+    setTimeout(() => {
+      setLoading(false);
+      onLogin({ name: form.name, phone: form.phone, school: form.school, dob: form.dob, age: ageFromDob(form.dob) });
+    }, 1000);
+  }
+
+  function handleLogin() {
+    setErr("");
+    if (!form.phone || !form.pin) return setErr("Enter phone and PIN.");
+    setLoading(true);
+    setTimeout(() => {
+      setLoading(false);
+      onLogin({ name: "Rahul Sharma", phone: form.phone, school: "Delhi Public School", dob: "2009-03-15", age: 17 });
+    }, 1200);
+  }
+
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: `radial-gradient(ellipse at 30% 20%,#0D1B3E 0%,${T.bg} 65%)`, padding: 20 }}>
+      <div className="fade" style={{ width: "100%", maxWidth: 420 }}>
+        {/* Logo */}
+        <div style={{ textAlign: "center", marginBottom: 32 }}>
+          <div style={{ width: 64, height: 64, background: `linear-gradient(135deg,${T.blue},${T.blueDark})`, borderRadius: 18, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 30, marginBottom: 12 }}>💳</div>
+          <div style={{ fontSize: 28, fontWeight: 800, background: `linear-gradient(135deg,${T.text},${T.blueLight})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>NexPay</div>
+          <div style={{ color: T.muted, fontSize: 13 }}>Smart Payments for Students</div>
+        </div>
+
+        <Card>
+          {/* Tabs */}
+          <div style={{ display: "flex", background: T.surface, borderRadius: 10, padding: 4, marginBottom: 24 }}>
+            {["login", "register"].map(t => (
+              <button key={t} onClick={() => { setTab(t); setStep(1); setErr(""); }}
+                style={{ flex: 1, padding: "10px 0", borderRadius: 8, fontWeight: 600, fontSize: 14, background: tab === t ? T.blue : "transparent", color: tab === t ? "#fff" : T.muted, transition: "all .2s" }}>
+                {t === "login" ? "Login" : "Register"}
+              </button>
+            ))}
+          </div>
+
+          {err && <div style={{ background: "#EF444422", border: `1px solid ${T.red}`, color: T.red, borderRadius: 10, padding: "10px 14px", marginBottom: 16, fontSize: 13 }}>{err}</div>}
+
+          {tab === "login" && (
+            <div className="fade">
+              <Input label="Phone Number" type="tel" value={form.phone} onChange={set("phone")} placeholder="10-digit mobile number" maxLength={10} />
+              <Input label="6-digit PIN" type="password" value={form.pin} onChange={set("pin")} placeholder="••••••" maxLength={6} />
+              <Btn onClick={handleLogin} style={{ width: "100%", marginTop: 8 }}>
+                {loading ? <Spinner /> : "Login to NexPay"}
+              </Btn>
+              <div style={{ textAlign: "center", marginTop: 14, fontSize: 12, color: T.muted }}>Demo: any 10-digit number + any 6-digit PIN</div>
+            </div>
+          )}
+
+          {tab === "register" && step === 1 && (
+            <div className="fade">
+              <div style={{ marginBottom: 16, padding: "10px 14px", background: `${T.blue}18`, border: `1px solid ${T.blue}44`, borderRadius: 10, fontSize: 13, color: T.blueLight }}>
+                🎓 Only students aged <strong>10–18</strong> can register on NexPay.
+              </div>
+              <Input label="Full Name" value={form.name} onChange={set("name")} placeholder="Your legal name" />
+              <Input label="Date of Birth" type="date" value={form.dob} onChange={set("dob")} />
+              {form.dob && (() => {
+                const age = ageFromDob(form.dob);
+                if (age !== null) return (
+                  <div style={{ marginTop: -8, marginBottom: 12, fontSize: 12, color: age >= 10 && age <= 18 ? T.green : T.red }}>
+                    {age >= 10 && age <= 18 ? `✓ Age ${age} – Eligible` : `✗ Age ${age} – Not eligible (must be 10–18)`}
+                  </div>
+                );
+              })()}
+              <Input label="Phone Number" type="tel" value={form.phone} onChange={set("phone")} placeholder="10-digit number" maxLength={10} />
+              <Input label="Set 6-digit PIN" type="password" value={form.pin} onChange={set("pin")} placeholder="••••••" maxLength={6} />
+              <Btn onClick={handleRegisterStep1} style={{ width: "100%", marginTop: 8 }}>Continue →</Btn>
+            </div>
+          )}
+
+          {tab === "register" && step === 2 && (
+            <div className="fade">
+              <div style={{ marginBottom: 20, fontSize: 16, fontWeight: 700, color: T.text }}>🪪 Aadhaar Verification</div>
+              <div style={{ fontSize: 13, color: T.muted, marginBottom: 16 }}>As per RBI guidelines, Aadhaar verification is mandatory for digital payments.</div>
+              <Input label="12-digit Aadhaar Number" type="tel" value={form.aadhaar} onChange={set("aadhaar")} placeholder="XXXX XXXX XXXX" maxLength={12} />
+              <Input label="School / Institution Name" value={form.school} onChange={set("school")} placeholder="Your school name" />
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13, color: T.muted, cursor: "pointer" }}>
+                  <input type="checkbox" defaultChecked style={{ marginTop: 2 }} />
+                  I consent to Aadhaar-based KYC verification and the NexPay Terms of Service.
+                </label>
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <Btn variant="ghost" onClick={() => setStep(1)} style={{ flex: 1 }}>← Back</Btn>
+                <Btn onClick={handleAadhaar} style={{ flex: 1 }}>
+                  {loading ? <Spinner /> : "Verify →"}
+                </Btn>
+              </div>
+            </div>
+          )}
+
+          {tab === "register" && step === 3 && (
+            <div className="fade">
+              <div style={{ textAlign: "center", marginBottom: 20 }}>
+                <div style={{ fontSize: 40 }}>📱</div>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 8 }}>OTP Verification</div>
+                <div style={{ fontSize: 13, color: T.muted, marginTop: 6 }}>OTP sent to +91 {form.phone}. (Demo: 123456)</div>
+              </div>
+              <Input label="Enter 6-digit OTP" type="tel" value={otp} onChange={setOtp} placeholder="123456" maxLength={6} />
+              <Btn onClick={handleOtp} style={{ width: "100%", marginTop: 8 }}>
+                {loading ? <Spinner /> : "Create Account 🎉"}
+              </Btn>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ── SCREEN: Dashboard ──────────────────────────────────────────────────────
+function Dashboard({ state, setState, setScreen }) {
+  const quickActions = [
+    { icon: "💸", label: "Pay", screen: "scanpay" },
+    { icon: "⬛", label: "Scan & Pay", screen: "scanpay" },
+    { icon: "↑", label: "Send Money", screen: "sendmoney" },
+    { icon: "📱", label: "Recharge", screen: "recharge" },
+    { icon: "🏦", label: "Bank Transfer", screen: "banktransfer" },
+    { icon: "🏦", label: "Savings Keeper", screen: "savings" },
+  ];
+  const quickActionsIcons = ["💸","⬛","↑","📱","🏦","🐷"];
+  const quickActionsLabels = ["Pay","Scan & Pay","Send Money","Recharge","Bank Transfer","Savings Keeper"];
+  const quickActionsScreens = ["scanpay","scanpay","sendmoney","recharge","banktransfer","savings"];
+
+  return (
+    <div style={{ background: T.bg, minHeight: "100vh", paddingBottom: 100 }}>
+      {/* Header */}
+      <div style={{ padding: "20px 20px 0", background: `linear-gradient(180deg,#0D1B3E 0%,${T.bg} 100%)` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+          <div>
+            <div style={{ fontSize: 13, color: T.muted }}>Good day 👋</div>
+            <div style={{ fontSize: 20, fontWeight: 700 }}>{state.user?.name || "Student"}</div>
+          </div>
+          <button onClick={() => setScreen("profile")} style={{ width: 44, height: 44, borderRadius: "50%", background: `linear-gradient(135deg,${T.blue},${T.blueDark})`, border: "none", fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {(state.user?.name || "S")[0].toUpperCase()}
+          </button>
+        </div>
+
+        {/* Balance Card */}
+        <Card className="fade" style={{ background: `linear-gradient(135deg,#0F2460,#1a3a8a)`, border: `1px solid ${T.blue}44`, marginBottom: 24, position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: -30, right: -30, width: 120, height: 120, borderRadius: "50%", background: `${T.blue}22` }} />
+          <div style={{ position: "absolute", bottom: -20, left: -20, width: 80, height: 80, borderRadius: "50%", background: `${T.blue}15` }} />
+          <div style={{ fontSize: 13, color: T.blueLight, marginBottom: 6 }}>Available Balance</div>
+          <div style={{ fontSize: 36, fontWeight: 800, letterSpacing: "-1px" }}>{fmt(state.balance)}</div>
+          <div style={{ marginTop: 16, display: "flex", gap: 16 }}>
+            <div style={{ flex: 1, background: "rgba(255,255,255,.08)", borderRadius: 10, padding: "10px 14px" }}>
+              <div style={{ fontSize: 11, color: T.muted }}>Savings</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: T.green }}>{fmt(state.savings)}</div>
+            </div>
+            <div style={{ flex: 1, background: "rgba(255,255,255,.08)", borderRadius: 10, padding: "10px 14px" }}>
+              <div style={{ fontSize: 11, color: T.muted }}>Linked Banks</div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>{state.linkedBanks.length}</div>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Quick Actions */}
+      <div style={{ padding: "0 20px 20px" }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: T.muted, marginBottom: 14 }}>Quick Actions</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10 }}>
+          {quickActionsIcons.map((icon, i) => (
+            <button key={i} onClick={() => setScreen(quickActionsScreens[i])}
+              style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 16, padding: "16px 8px", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, transition: "all .2s", cursor: "pointer" }}
+              onMouseEnter={e => { e.currentTarget.style.borderColor = T.blue; e.currentTarget.style.background = T.blueGlow; }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = T.border; e.currentTarget.style.background = T.card; }}
+            >
+              <span style={{ fontSize: 24 }}>{icon}</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: T.muted, textAlign: "center", lineHeight: 1.3 }}>{quickActionsLabels[i]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Savings Progress */}
+      <div style={{ padding: "0 20px 20px" }}>
+        <Card style={{ cursor: "pointer" }} onClick={() => setScreen("savings")}>
+          <div style={{ display: "flex", justifyC
